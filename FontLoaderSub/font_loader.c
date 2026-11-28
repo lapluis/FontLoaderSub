@@ -373,7 +373,6 @@ static int IsFontInstalled(const wchar_t *face) {
 }
 
 static int fl_face_loaded(FL_LoaderCtx *c, const wchar_t *face) {
-  const size_t pos = str_db_tell(&c->walk_path);
   FL_FontMatch *data = c->loaded_font.data;
   for (size_t i = 0; i != c->loaded_font.n; i++) {
     FL_FontMatch *m = &data[i];
@@ -384,7 +383,6 @@ static int fl_face_loaded(FL_LoaderCtx *c, const wchar_t *face) {
 }
 
 static int fl_file_loaded(FL_LoaderCtx *c, const wchar_t *file) {
-  const size_t pos = str_db_tell(&c->walk_path);
   FL_FontMatch *data = c->loaded_font.data;
   for (size_t i = 0; i != c->loaded_font.n; i++) {
     FL_FontMatch *m = &data[i];
@@ -395,7 +393,6 @@ static int fl_file_loaded(FL_LoaderCtx *c, const wchar_t *file) {
 }
 
 static int fl_hash_loaded(FL_LoaderCtx *c, const uint8_t hash[32]) {
-  const size_t pos = str_db_tell(&c->walk_path);
   FL_FontMatch *data = c->loaded_font.data;
   for (size_t i = 0; i != c->loaded_font.n; i++) {
     FL_FontMatch *m = &data[i];
@@ -594,7 +591,6 @@ int fl_load_fonts(FL_LoaderCtx *c) {
   }
 
   // pass 2: load the missing font
-  const size_t sys_fonts = c->loaded_font.n;
   pos_it = 0;
   while (r != FL_OUT_OF_MEMORY &&
          (face = str_db_next(&c->sub_font, &pos_it)) != NULL) {

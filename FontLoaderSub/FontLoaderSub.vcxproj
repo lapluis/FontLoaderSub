@@ -278,7 +278,6 @@
     <ClCompile Include="font_set.c" />
     <ClCompile Include="main.c" />
     <ClCompile Include="shortcut.c" />
-    <ClCompile Include="test.c" />
     <ClCompile Include="tim_sort.c" />
     <ClCompile Include="ttf_parser.c" />
     <ClCompile Include="util.c">

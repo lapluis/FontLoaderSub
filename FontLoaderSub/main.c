@@ -48,7 +48,7 @@ static int AppBuildLog(FL_AppCtx *c) {
       tag = L"[ok] ";
     else if (m->flag & (FL_LOAD_ERR))
       tag = L"[ X] ";
-    else if (1 || m->flag & (FL_LOAD_MISS))
+    else
       tag = L"[??] ";
     if (!str_db_push_u16_le(log, tag, 0) ||
         !str_db_push_u16_le(log, m->face, 0))
@@ -496,11 +496,6 @@ static int AppInit(FL_AppCtx *c, HINSTANCE hInst, allocator_t *alloc) {
 }
 
 static int AppRun(FL_AppCtx *c) {
-  if (0 && GetAsyncKeyState(VK_SHIFT)) {
-    ShortcutShow(&c->shortcut, NULL);
-    return 0;
-  }
-
   TaskDialogIndirect(&c->dlg_work, NULL, NULL, NULL);
 
   // clean up
@@ -517,8 +512,6 @@ static int AppRun(FL_AppCtx *c) {
 }
 
 FL_AppCtx g_app;
-
-int test_main();
 
 int WINAPI _tWinMain(
     HINSTANCE hInstance,

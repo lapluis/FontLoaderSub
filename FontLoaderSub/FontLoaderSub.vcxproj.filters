@@ -64,9 +64,6 @@
     <ClCompile Include="path.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="test.c">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="shortcut.c">
       <Filter>Source Files</Filter>
     </ClCompile>
