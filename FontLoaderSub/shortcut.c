@@ -101,7 +101,7 @@ int ShortcutExplorerDirectory(
       const WCHAR *verb = str_db_get(&c->tmp, 0);
       ret = RegSetValueEx(
           root, TEXT("MUIVerb"), 0, REG_SZ, (const BYTE *)verb,
-          str_db_tell(&c->tmp) * sizeof verb[0]);
+          (DWORD)(str_db_tell(&c->tmp) * sizeof verb[0]));
       if (ret != ERROR_SUCCESS)
         break;
 
@@ -119,7 +119,7 @@ int ShortcutExplorerDirectory(
       const WCHAR *path = str_db_get(&c->tmp, 0);
       ret = RegSetValueEx(
           command, NULL, 0, REG_SZ, (const BYTE *)path,
-          str_db_tell(&c->tmp) * sizeof path[0]);
+          (DWORD)(str_db_tell(&c->tmp) * sizeof path[0]));
       if (ret != ERROR_SUCCESS)
         break;
       succ = 1;
@@ -237,13 +237,13 @@ static HRESULT CALLBACK DlgShortcutProc(
   case TDN_BUTTON_CLICKED: {
     if (BUTTON_ID_START <= wParam &&
         wParam < BUTTON_ID_START + FL_SHORTCUT_MAX) {
-      int id = wParam - BUTTON_ID_START;
+      int id = (int)(wParam - BUTTON_ID_START);
       int succ = kShortcutToggler[id](
           c, c->setup[id] ? SHORTCUT_MODE_DELETE : SHORTCUT_MODE_CREATE);
       // if (GetTickCount() / 1000 % 2 == 0) succ = 0;
       int err = c->setup[id] ? IDS_SHORTCUT_ERROR_DEL : IDS_SHORTCUT_ERROR_ADD;
       ShortcutRefresh(c, succ ? 0 : err);
-      c->dlg.nDefaultButton = wParam;
+      c->dlg.nDefaultButton = (int)wParam;
       SendMessage(hWnd, TDM_NAVIGATE_PAGE, 0, (LPARAM)&c->dlg);
       return S_FALSE;
     }

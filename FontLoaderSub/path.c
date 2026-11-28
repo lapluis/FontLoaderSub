@@ -24,7 +24,7 @@ int FlResolvePath(const wchar_t *path, str_db_t *s) {
     }
     // allocate buffer
     str_db_seek(s, 0);
-    const DWORD space = vec_prealloc(&s->vec, size + MAX_PATH / 2);
+    const DWORD space = (DWORD)vec_prealloc(&s->vec, size + MAX_PATH / 2);
     if (space < size) {
       r = FL_OUT_OF_MEMORY;
       break;

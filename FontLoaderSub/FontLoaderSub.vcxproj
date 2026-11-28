@@ -181,6 +181,7 @@
       <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>FL_NO_CRT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <SDLCheck>
       </SDLCheck>
       <ConformanceMode>true</ConformanceMode>
@@ -229,6 +230,7 @@
       <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>FL_NO_CRT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <SDLCheck>
       </SDLCheck>
       <ConformanceMode>true</ConformanceMode>
@@ -279,7 +281,10 @@
     <ClCompile Include="test.c" />
     <ClCompile Include="tim_sort.c" />
     <ClCompile Include="ttf_parser.c" />
-    <ClCompile Include="util.c" />
+    <ClCompile Include="util.c">
+      <WholeProgramOptimization Condition="'$(Configuration)|$(Platform)'=='Minimize|Win32'">false</WholeProgramOptimization>
+      <WholeProgramOptimization Condition="'$(Configuration)|$(Platform)'=='Minimize|x64'">false</WholeProgramOptimization>
+    </ClCompile>
     <ClCompile Include="path.c" />
   </ItemGroup>
   <ItemGroup>

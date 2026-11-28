@@ -82,8 +82,8 @@ static wchar_t *FlTextTryDecode(
   wchar_t *buf = NULL;
   int ok = 0;
   do {
-    const int r =
-        MultiByteToWideChar(codepage, 0, (const char *)mstr, bytes, NULL, 0);
+    const int r = MultiByteToWideChar(
+        codepage, 0, (const char *)mstr, (int)bytes, NULL, 0);
     *cch = r;
     if (r == 0)
       break;
@@ -92,8 +92,8 @@ static wchar_t *FlTextTryDecode(
     if (buf == NULL)
       break;
 
-    const int new_r =
-        MultiByteToWideChar(codepage, 0, (const char *)mstr, bytes, buf, r);
+    const int new_r = MultiByteToWideChar(
+        codepage, 0, (const char *)mstr, (int)bytes, buf, r);
     if (new_r == 0 || new_r != r)
       break;
     buf[r] = 0;
@@ -307,3 +307,15 @@ void *zmemcpy(void *dest, const void *src, size_t count) {
   __movsb((unsigned char *)dest, (const unsigned char *)src, count);
   return dest;
 }
+
+#ifdef FL_NO_CRT
+#pragma function(memset, memcpy)
+
+void *__cdecl memset(void *dest, int ch, size_t count) {
+  return zmemset(dest, ch, count);
+}
+
+void *__cdecl memcpy(void *dest, const void *src, size_t count) {
+  return zmemcpy(dest, src, count);
+}
+#endif

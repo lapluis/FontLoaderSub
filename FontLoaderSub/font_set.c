@@ -255,8 +255,8 @@ static void fs_format_tag_to_str(FS_Format fmt, WCHAR s[4]) {
 }
 
 static void fs_debug_write_line(HANDLE f, const WCHAR *line) {
-  SIZE_T nb = lstrlen(line) * sizeof line[0];
-  SIZE_T out = 0;
+  DWORD nb = (DWORD)(lstrlen(line) * sizeof line[0]);
+  DWORD out = 0;
   WriteFile(f, line, nb, &out, NULL);
 }
 
@@ -516,12 +516,14 @@ int fs_cache_dump(FS_Set *s, const wchar_t *path) {
     FS_CacheHeader head = {
         .magic = KFontDbMagic,
         .stat = s->stat,
-        .size = sizeof head + str_db_tell(&s->db) * sizeof buf[0]};
+        .size = (uint32_t)(sizeof head + str_db_tell(&s->db) * sizeof buf[0])};
 
     DWORD dw_out;
     if (!WriteFile(h, &head, sizeof head, &dw_out, NULL))
       break;
-    if (!WriteFile(h, buf, str_db_tell(&s->db) * sizeof buf[0], &dw_out, NULL))
+    if (!WriteFile(
+            h, buf, (DWORD)(str_db_tell(&s->db) * sizeof buf[0]), &dw_out,
+            NULL))
       break;
     ok = 1;
   } while (0);
