@@ -18,7 +18,7 @@ void ass_trim(ASS_Range *r) {
 }
 
 const wchar_t *ass_skip_spaces(const wchar_t *p, const wchar_t *end) {
-  for (; ass_is_space(*p) && p != end; p++) {
+  for (; p != end && ass_is_space(*p); p++) {
     // nop
   }
   return p;
@@ -29,6 +29,8 @@ int ass_is_eol(int ch) {
 }
 
 int ass_strncmp(const wchar_t *s1, const wchar_t *s2, size_t cch) {
+  if (cch == 0)
+    return 0;
   wchar_t a, b;
   const wchar_t *last = s2 + cch;
 
@@ -47,6 +49,8 @@ static wchar_t ass_to_lower(wchar_t ch) {
 }
 
 int ass_strncasecmp(const wchar_t *s1, const wchar_t *s2, size_t cch) {
+  if (cch == 0)
+    return 0;
   // assume wchar_t is unsigned short
   wchar_t a, b;
   const wchar_t *last = s2 + cch;

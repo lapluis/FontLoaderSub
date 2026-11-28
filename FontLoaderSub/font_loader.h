@@ -25,6 +25,7 @@ typedef struct {
   str_db_t font_path;
   str_db_t walk_path;
   FS_Set *font_set;
+  SRWLOCK font_set_lock;
 
   uint32_t num_sub;
   uint32_t num_sub_font;
@@ -42,6 +43,8 @@ int fl_init(FL_LoaderCtx *c, allocator_t *alloc);
 int fl_free(FL_LoaderCtx *c);
 
 int fl_cancel(FL_LoaderCtx *c);
+
+void fl_get_font_stat(FL_LoaderCtx *c, FS_Stat *stat);
 
 int fl_add_subs(FL_LoaderCtx *c, const wchar_t *path);
 

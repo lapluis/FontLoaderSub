@@ -43,7 +43,7 @@ static int next_tok(ASS_Range *input, ASS_Range *tok) {
   while (tok->end != input->end && tok->end[0] != ',') {
     ++tok->end;
   }
-  if (tok->end[0] == ',') {
+  if (tok->end != input->end && tok->end[0] == ',') {
     input->begin = tok->end + 1;
   } else {
     input->begin = tok->end;
@@ -72,7 +72,7 @@ parse_tags(ASS_Track *track, const wchar_t *p, const wchar_t *end, int nested) {
   for (; p != end; p = q) {
     while (p != end && *p != '\\')
       ++p;
-    if (*p != '\\')
+    if (p == end || *p != '\\')
       break;
     ++p;
     if (p != end)
@@ -210,10 +210,11 @@ static void process_styles_line(
     ASS_Track *track,
     const wchar_t *begin,
     const wchar_t *end) {
-  if (!ass_strncmp(begin, L"Format:", 7)) {
+  const size_t len = (size_t)(end - begin);
+  if (len >= 7 && !ass_strncmp(begin, L"Format:", 7)) {
     track->format_string = (ASS_Range){.begin = begin + 7, .end = end};
     ass_trim(&track->format_string);
-  } else if (!ass_strncmp(begin, L"Style:", 6)) {
+  } else if (len >= 6 && !ass_strncmp(begin, L"Style:", 6)) {
     process_styles(track, ass_skip_spaces(begin + 6, end), end);
   }
 }
@@ -222,11 +223,12 @@ static void process_events_line(
     ASS_Track *track,
     const wchar_t *begin,
     const wchar_t *end) {
-  if (!ass_strncmp(begin, L"Format:", 7)) {
+  const size_t len = (size_t)(end - begin);
+  if (len >= 7 && !ass_strncmp(begin, L"Format:", 7)) {
     const ASS_Range fmt_str = {.begin = begin + 7, .end = end};
     track->format_string = fmt_str;
     ass_trim(&track->format_string);
-  } else if (!ass_strncmp(begin, L"Dialogue:", 9)) {
+  } else if (len >= 9 && !ass_strncmp(begin, L"Dialogue:", 9)) {
     ASS_Range range = {.begin = ass_skip_spaces(begin + 9, end), .end = end};
     process_event_tail(track, &range, 0);
   }
@@ -234,15 +236,20 @@ static void process_events_line(
 
 static void
 process_line(ASS_Track *track, const wchar_t *begin, const wchar_t *end) {
+  const size_t len = (size_t)(end - begin);
+  if (len == 0) {
+    return;
+  }
+
   int is_content = 0;
 
-  if (!ass_strncasecmp(begin, L"[v4 styles]", 11)) {
+  if (len >= 11 && !ass_strncasecmp(begin, L"[v4 styles]", 11)) {
     track->state = PST_STYLES;
     track->track_type = TRACK_TYPE_SSA;
-  } else if (!ass_strncasecmp(begin, L"[v4+ styles]", 12)) {
+  } else if (len >= 12 && !ass_strncasecmp(begin, L"[v4+ styles]", 12)) {
     track->state = PST_STYLES;
     track->track_type = TRACK_TYPE_ASS;
-  } else if (!ass_strncasecmp(begin, L"[events]", 8)) {
+  } else if (len >= 8 && !ass_strncasecmp(begin, L"[events]", 8)) {
     track->state = PST_EVENTS;
   } else if (begin[0] == '[') {
     track->state = PST_UNKNOWN;

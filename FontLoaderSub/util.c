@@ -31,13 +31,17 @@ int FlMemMap(const wchar_t *path, memmap_t *mmap) {
   if (mmap->data == NULL) {
     FlMemUnmap(mmap);
   }
-  CloseHandle(h);
+  if (h != INVALID_HANDLE_VALUE) {
+    CloseHandle(h);
+  }
   return 0;
 }
 
 int FlMemUnmap(memmap_t *mmap) {
-  UnmapViewOfFile(mmap->data);
-  CloseHandle(mmap->map);
+  if (mmap->data)
+    UnmapViewOfFile(mmap->data);
+  if (mmap->map)
+    CloseHandle(mmap->map);
   mmap->map = NULL;
   mmap->data = NULL;
   mmap->size = 0;
@@ -179,6 +183,8 @@ int FlVersionCmp(const wchar_t *a, const wchar_t *b) {
   const wchar_t *ptr_a = a, *ptr_b = b;
   int cmp = 0;
 
+  if (a == b)
+    return 0;
   if (b == NULL)
     return 1;
   if (a == NULL)
@@ -196,7 +202,9 @@ int FlVersionCmp(const wchar_t *a, const wchar_t *b) {
       const wchar_t *dig_a = ptr_a, *dig_b = ptr_b;
       while (dig_a != start_a && dig_b != start_b) {
         dig_a--, dig_b--;
-        cmp = *dig_a - *dig_b;
+        if (*dig_a != *dig_b) {
+          cmp = *dig_a - *dig_b;
+        }
       }
       // leading zero
       while (dig_a != start_a && dig_a[-1] == L'0') {

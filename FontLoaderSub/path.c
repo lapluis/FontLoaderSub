@@ -14,7 +14,10 @@ int FlResolvePath(const wchar_t *path, str_db_t *s) {
     handle = CreateFile(
         path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
         OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
-    // return value unchecked
+    if (handle == INVALID_HANDLE_VALUE) {
+      r = FL_OS_ERROR;
+      break;
+    }
 
     const DWORD name_flags = FILE_NAME_NORMALIZED | VOLUME_NAME_DOS;
     const DWORD size = GetFinalPathNameByHandle(handle, NULL, 0, name_flags);
@@ -40,7 +43,9 @@ int FlResolvePath(const wchar_t *path, str_db_t *s) {
     s->vec.n = cch;
   } while (0);
 
-  CloseHandle(handle);
+  if (handle != INVALID_HANDLE_VALUE) {
+    CloseHandle(handle);
+  }
   return r;
 }
 

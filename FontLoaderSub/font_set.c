@@ -133,6 +133,7 @@ int fs_free(FS_Set *s) {
     allocator_t *alloc = s->alloc;
     str_db_free(&s->db);
     str_db_free(&s->blacklist);
+    alloc->alloc(s->index, 0, alloc->arg);
     FlMemUnmap(&s->map);
     alloc->alloc(s, 0, alloc->arg);
   }
@@ -174,7 +175,8 @@ int fs_add_font(FS_Set *s, const wchar_t *tag, void *buf, size_t size) {
 
     // try with TTF/OTF
     const uint8_t *buffer = (const uint8_t *)buf;
-    fs_format_tag_to_str(buffer[0] == 'O' ? FS_FmtOTF : FS_FmtTTF, fmt);
+    fs_format_tag_to_str(
+        size > 0 && buffer[0] == 'O' ? FS_FmtOTF : FS_FmtTTF, fmt);
     str_db_seek(db, pos_db_fmt);
     if (str_db_push_prefix(db, kTagFormat, kTagFormatLen) == NULL ||
         str_db_push_u16_le(db, fmt, 0) == NULL)
@@ -372,10 +374,12 @@ int fs_iter_new(FS_Set *s, const wchar_t *face, FS_Iter *it) {
       m--;
     }
     // enforce blacklist
-    while (m != s->stat.num_face && fs_blacklist_match(s, s->index[m].tag)) {
+    while (m != s->stat.num_face &&
+           FlStrCmpIW(face, s->index[m].face) == 0 &&
+           fs_blacklist_match(s, s->index[m].tag)) {
       m++;
     }
-    if (m == s->stat.num_face) {
+    if (m == s->stat.num_face || FlStrCmpIW(face, s->index[m].face) != 0) {
       break;
     }
     *it =
@@ -464,12 +468,16 @@ int fs_cache_load(const wchar_t *path, allocator_t *alloc, FS_Set **out) {
     }
 
     r = FL_UNRECOGNIZED;
+    if (map.size < sizeof(FS_CacheHeader))
+      break;
     FS_CacheHeader *head = map.data;
     if (head->magic != KFontDbMagic)
       break;
     if (head->size != map.size)
       break;
-    if (head->size < 8)
+    if (head->size < sizeof(FS_CacheHeader) + 2 * sizeof(wchar_t))
+      break;
+    if ((head->size - sizeof(FS_CacheHeader)) % sizeof(wchar_t) != 0)
       break;
 
     // ensure NUL terminated

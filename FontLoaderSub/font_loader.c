@@ -41,15 +41,34 @@ int fl_init(FL_LoaderCtx *c, allocator_t *alloc) {
 }
 
 int fl_free(FL_LoaderCtx *c) {
-  CloseHandle(c->event_cancel);
-  BCryptCloseAlgorithmProvider(c->hash_alg, 0);
+  if (c->event_cancel) {
+    CloseHandle(c->event_cancel);
+    c->event_cancel = NULL;
+  }
+  if (c->hash_alg) {
+    BCryptCloseAlgorithmProvider(c->hash_alg, 0);
+    c->hash_alg = NULL;
+  }
   vec_free(&c->loaded_font);
   str_db_free(&c->sub_font);
   str_db_free(&c->font_path);
   str_db_free(&c->walk_path);
-  fs_free(c->font_set);
+  AcquireSRWLockExclusive(&c->font_set_lock);
+  FS_Set *old_set = c->font_set;
+  c->font_set = NULL;
+  ReleaseSRWLockExclusive(&c->font_set_lock);
+  fs_free(old_set);
 
   return FL_OK;
+}
+
+void fl_get_font_stat(FL_LoaderCtx *c, FS_Stat *stat) {
+  zmemset(stat, 0, sizeof *stat);
+  AcquireSRWLockShared(&c->font_set_lock);
+  if (c->font_set) {
+    fs_stat(c->font_set, stat);
+  }
+  ReleaseSRWLockShared(&c->font_set_lock);
 }
 
 int fl_cancel(FL_LoaderCtx *c) {
@@ -238,8 +257,11 @@ int fl_scan_fonts(
   // caller: fl_unload_fonts
 
   // free previous font set
-  fs_free(c->font_set);
+  AcquireSRWLockExclusive(&c->font_set_lock);
+  FS_Set *old_set = c->font_set;
   c->font_set = NULL;
+  ReleaseSRWLockExclusive(&c->font_set_lock);
+  fs_free(old_set);
 
   int r = FlResolvePath(path, &c->font_path);
   // if path points to a file, find its parent directory
@@ -270,7 +292,13 @@ int fl_scan_fonts(
       }
     }
     if (r == FL_OK) {
-      r = fs_cache_load(str_db_get(&c->walk_path, 0), c->alloc, &c->font_set);
+      FS_Set *loaded_set = NULL;
+      r = fs_cache_load(str_db_get(&c->walk_path, 0), c->alloc, &loaded_set);
+      if (r == FL_OK) {
+        AcquireSRWLockExclusive(&c->font_set_lock);
+        c->font_set = loaded_set;
+        ReleaseSRWLockExclusive(&c->font_set_lock);
+      }
     }
   } else {
     // search font files
@@ -280,7 +308,13 @@ int fl_scan_fonts(
         r = FL_OUT_OF_MEMORY;
     }
     if (r == FL_OK) {
-      r = fs_create(c->alloc, &c->font_set);
+      FS_Set *new_set = NULL;
+      r = fs_create(c->alloc, &new_set);
+      if (r == FL_OK) {
+        AcquireSRWLockExclusive(&c->font_set_lock);
+        c->font_set = new_set;
+        ReleaseSRWLockExclusive(&c->font_set_lock);
+      }
     }
     if (r == FL_OK) {
       r = FlWalkDirStr(&c->walk_path, fl_walk_font_callback, c);
@@ -293,8 +327,11 @@ int fl_scan_fonts(
 
   // failed
   if (r != FL_OK) {
-    fs_free(c->font_set);
+    AcquireSRWLockExclusive(&c->font_set_lock);
+    FS_Set *failed_set = c->font_set;
     c->font_set = NULL;
+    ReleaseSRWLockExclusive(&c->font_set_lock);
+    fs_free(failed_set);
   }
 
   return r;
@@ -644,10 +681,8 @@ static int
 fl_unload_cb(FL_LoaderCtx *c, size_t i, const wchar_t *path, void *param) {
   FL_FontMatch *data = c->loaded_font.data;
   FL_FontMatch *m = &data[i];
-  if (!(m->flag & FL_LOAD_DUP)) {
-    if (m->flag & FL_LOAD_OK) {
-      c->num_font_loaded--;
-    }
+  if ((m->flag & FL_LOAD_OK) && !(m->flag & FL_LOAD_DUP) && path != NULL) {
+    c->num_font_loaded--;
     RemoveFontResource(path);
     if (MOCK_DELAY_FONT) {
       Sleep(MOCK_DELAY_FONT);
@@ -670,7 +705,7 @@ static int
 fl_cache_cb(FL_LoaderCtx *c, size_t i, const wchar_t *path, void *param) {
   FL_FontMatch *data = c->loaded_font.data;
   FL_FontMatch *m = &data[i];
-  if (m->flag & FL_LOAD_DUP) {
+  if (!(m->flag & FL_LOAD_OK) || (m->flag & FL_LOAD_DUP) || path == NULL) {
     return FL_OK;
   }
 
@@ -683,6 +718,9 @@ fl_cache_cb(FL_LoaderCtx *c, size_t i, const wchar_t *path, void *param) {
   memmap_t mmap;
   DWORD tick = 0;
   FlMemMap(path, &mmap);
+  if (mmap.data == NULL) {
+    return FL_OK;
+  }
   const size_t step = 4 * 1024;
   volatile char chksum = 0;
   volatile const char *bytes = mmap.data;

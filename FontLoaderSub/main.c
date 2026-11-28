@@ -71,9 +71,7 @@ static int AppBuildLog(FL_AppCtx *c) {
 
 static int AppUpdateStatus(FL_AppCtx *c) {
   FS_Stat stat = {0};
-  if (c->loader.font_set) {
-    fs_stat(c->loader.font_set, &stat);
-  }
+  fl_get_font_stat(&c->loader, &stat);
 
   DWORD_PTR args[] = {
       // arguments
@@ -121,7 +119,7 @@ static DWORD WINAPI AppWorker(LPVOID param) {
     case APP_LOAD_CACHE: {
       fl_scan_fonts(&c->loader, c->font_path, kCacheFile, kBlackFile);
       FS_Stat stat = {0};
-      fs_stat(c->loader.font_set, &stat);
+      fl_get_font_stat(&c->loader, &stat);
       if (stat.num_face == 0) {
         c->app_state = APP_SCAN_FONT;
       } else {
@@ -286,11 +284,13 @@ static HRESULT CALLBACK DlgDoneButtonDispatch(
       c->req_exit = 1;
     }
     SetEvent(c->evt_stop_cache);
-    if (WaitForSingleObject(c->thread_cache, 1000) != WAIT_OBJECT_0) {
-      TerminateThread(c->thread_cache, 2);
+    if (c->thread_cache != NULL) {
+      if (WaitForSingleObject(c->thread_cache, 1000) != WAIT_OBJECT_0) {
+        TerminateThread(c->thread_cache, 2);
+      }
+      CloseHandle(c->thread_cache);
+      c->thread_cache = NULL;
     }
-    CloseHandle(c->thread_cache);
-    c->thread_cache = NULL;
     c->app_state = APP_UNLOAD_FONT;
     SendMessage(hWnd, TDM_NAVIGATE_PAGE, 0, (LPARAM)&c->dlg_work);
     return S_FALSE;
@@ -357,7 +357,7 @@ static HRESULT CALLBACK DlgDoneProc(
     c->thread_cache = NULL;
 
     FS_Stat stat = {0};
-    fs_stat(c->loader.font_set, &stat);
+    fl_get_font_stat(&c->loader, &stat);
     if (c->loader.num_sub_font == 0 || stat.num_face == 0) {
       EnableMenuItem(c->btn_menu, ID_BTN_EXPORT, MF_BYCOMMAND | MF_GRAYED);
       AppHelpUsage(c, hWnd);
@@ -504,9 +504,13 @@ static int AppRun(FL_AppCtx *c) {
   TaskDialogIndirect(&c->dlg_work, NULL, NULL, NULL);
 
   // clean up
-  if (WaitForSingleObject(c->thread_load, 16384) == WAIT_TIMEOUT) {
-    TerminateThread(c->thread_load, 1);
-    fl_unload_fonts(&c->loader);
+  if (c->thread_load != NULL) {
+    if (WaitForSingleObject(c->thread_load, 16384) == WAIT_TIMEOUT) {
+      TerminateThread(c->thread_load, 1);
+      fl_unload_fonts(&c->loader);
+    }
+    CloseHandle(c->thread_load);
+    c->thread_load = NULL;
   }
   PostMessage(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
   return 0;
