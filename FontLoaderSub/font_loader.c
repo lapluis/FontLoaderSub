@@ -1,5 +1,13 @@
 #include "font_loader.h"
 
+#if FL_ENABLE_COLLATION
+#ifndef _CRT_NONSTDC_NO_DEPRECATE
+#define _CRT_NONSTDC_NO_DEPRECATE
+#endif
+#include <stdlib.h>
+#include <wchar.h>
+#endif
+
 #include <Windows.h>
 #include <bcrypt.h>
 #include "ass_string.h"
@@ -21,6 +29,10 @@ int fl_init(FL_LoaderCtx *c, allocator_t *alloc) {
     str_db_init(&c->sub_font, alloc, 0, 1);
     str_db_init(&c->font_path, alloc, 0, 0);
     str_db_init(&c->walk_path, alloc, 0, 0);
+
+#if FL_ENABLE_COLLATION
+    vec_init(&c->font_filenames, sizeof(wchar_t *), alloc);
+#endif
 
     c->event_cancel = CreateEvent(NULL, TRUE, FALSE, NULL);
     if (!c->event_cancel) {
@@ -58,6 +70,13 @@ int fl_free(FL_LoaderCtx *c) {
   c->font_set = NULL;
   ReleaseSRWLockExclusive(&c->font_set_lock);
   fs_free(old_set);
+
+#if FL_ENABLE_COLLATION
+  wchar_t **fnames = c->font_filenames.data;
+  for (size_t i = 0; i < c->font_filenames.n; ++i)
+      free(fnames[i]);
+  vec_clear(&c->font_filenames);
+#endif
 
   return FL_OK;
 }
@@ -172,6 +191,19 @@ int fl_add_subs(FL_LoaderCtx *c, const wchar_t *path) {
   return r;
 }
 
+#if FL_ENABLE_COLLATION
+static void add_font_filename(vec_t *font_filenames, const wchar_t *filename) {
+    // Check for duplicates (case-insensitive)
+    wchar_t **fnames = font_filenames->data;
+    for (size_t i = 0; i < font_filenames->n; ++i) {
+        if (_wcsicmp(fnames[i], filename) == 0)
+            return;
+    }
+    wchar_t *copy = wcsdup(filename);
+    vec_append(font_filenames, &copy, 1);
+}
+#endif
+
 static int
 fl_walk_font_callback(const wchar_t *path, WIN32_FIND_DATA *data, void *arg) {
   FL_LoaderCtx *c = arg;
@@ -189,6 +221,14 @@ fl_walk_font_callback(const wchar_t *path, WIN32_FIND_DATA *data, void *arg) {
                                       ass_strncasecmp(ext, L".ttf", 4) == 0);
   if (!(match_attr && match_ext))
     return FL_OK;
+  
+#if FL_ENABLE_COLLATION
+  const wchar_t *filename = path;
+  const wchar_t *last_slash = wcsrchr(path, L'\\');
+  if (last_slash)
+      filename = last_slash + 1;
+  add_font_filename(&c->font_filenames, filename);
+#endif
 
   // try load the file
   memmap_t map;
@@ -338,6 +378,9 @@ int fl_scan_fonts(
 }
 
 int fl_save_cache(FL_LoaderCtx *c, const wchar_t *cache) {
+#if FL_ENABLE_COLLATION
+  return FL_OK;
+#else
   int r = FL_OK;
   str_db_seek(&c->walk_path, 0);
   if (!str_db_push_u16_le(&c->walk_path, str_db_get(&c->font_path, 0), 0) ||
@@ -350,6 +393,7 @@ int fl_save_cache(FL_LoaderCtx *c, const wchar_t *cache) {
     r = fs_cache_dump(c->font_set, str_db_get(&c->walk_path, 0));
   }
   return r;
+#endif
 }
 
 static int CALLBACK enum_fonts(
@@ -362,6 +406,7 @@ static int CALLBACK enum_fonts(
   return 1;  // continue
 }
 
+#if !FL_ENABLE_COLLATION
 static int IsFontInstalled(const wchar_t *face) {
   if (MOCK_NO_SYS)
     return 0;
@@ -371,6 +416,7 @@ static int IsFontInstalled(const wchar_t *face) {
   ReleaseDC(0, dc);
   return found;
 }
+#endif
 
 static int fl_face_loaded(FL_LoaderCtx *c, const wchar_t *face) {
   FL_FontMatch *data = c->loaded_font.data;
@@ -501,6 +547,7 @@ static int fl_load_file(
       break;
     }
 
+#if !FL_ENABLE_COLLATION
     if (MOCK_FAKE_LOAD) {
       if (MOCK_DELAY_FONT) {
         Sleep(MOCK_DELAY_FONT);
@@ -509,6 +556,7 @@ static int fl_load_file(
       r = FL_OS_ERROR;
       break;
     }
+#endif
   } while (0);
 
   FlMemUnmap(&map);
@@ -569,9 +617,10 @@ int fl_load_fonts(FL_LoaderCtx *c) {
   int r = FL_OK;
   c->num_font_failed = c->num_font_loaded = c->num_font_unmatched = 0;
 
-  // pass 1: scan for existing fonts
   size_t pos_it = 0;
   const wchar_t *face;
+#if !FL_ENABLE_COLLATION
+  // pass 1: scan for existing fonts
   while (r == FL_OK && (face = str_db_next(&c->sub_font, &pos_it)) != NULL) {
     if ((r = fl_check_cancel(c)) != FL_OK)
       return r;
@@ -589,6 +638,7 @@ int fl_load_fonts(FL_LoaderCtx *c) {
       }
     }
   }
+#endif
 
   // pass 2: load the missing font
   pos_it = 0;
@@ -679,7 +729,9 @@ fl_unload_cb(FL_LoaderCtx *c, size_t i, const wchar_t *path, void *param) {
   FL_FontMatch *m = &data[i];
   if ((m->flag & FL_LOAD_OK) && !(m->flag & FL_LOAD_DUP) && path != NULL) {
     c->num_font_loaded--;
+#if !FL_ENABLE_COLLATION
     RemoveFontResource(path);
+#endif
     if (MOCK_DELAY_FONT) {
       Sleep(MOCK_DELAY_FONT);
     }

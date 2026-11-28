@@ -7,9 +7,20 @@
 #include "shortcut.h"
 #include "mock_config.h"
 #include "res/resource.h"
+#if FL_ENABLE_COLLATION
+#ifndef _CRT_NONSTDC_NO_DEPRECATE
+#define _CRT_NONSTDC_NO_DEPRECATE
+#endif
+#include <stdlib.h>
+#include "time.h"
+#include "wchar.h"
+#endif
 
 #define kCacheFile L"fc-subs.db"
 #define kBlackFile L"fc-ignore.txt"
+#if FL_ENABLE_COLLATION
+#define logFile L"FontLoaderSub.log"
+#endif
 
 static void *mem_realloc(void *existing, size_t size, void *arg) {
   HANDLE heap = (HANDLE)arg;
@@ -32,9 +43,38 @@ static void AppHelpUsage(FL_AppCtx *c, HWND hWnd) {
   }
 }
 
+#if FL_ENABLE_COLLATION
+// At the top, add a static helper to add to a vec_t of wchar_t* (no duplicates)
+static void add_filename_to_vec(vec_t *vec, const wchar_t *filename) {
+  wchar_t **arr = vec->data;
+  for (size_t i = 0; i < vec->n; ++i) {
+    if (_wcsicmp(arr[i], filename) == 0)
+      return;  // Duplicate, skip
+  }
+  wchar_t *copy = wcsdup(filename);
+  vec_append(vec, &copy, 1);
+}
+#endif
+
 static int AppBuildLog(FL_AppCtx *c) {
+#if FL_ENABLE_COLLATION
+  wchar_t dtstr[64];
+  time_t now = time(NULL);
+  struct tm t;
+  localtime_s(&t, &now);
+  wcsftime(dtstr, sizeof(dtstr) / sizeof(dtstr[0]), L"%Y-%m-%d %H:%M:%S\n", &t);
+  log_push_u16_le(dtstr, logFile);  // Write datetime at the head of fls.log
+#endif
+
   vec_t *loaded = &c->loader.loaded_font;
   str_db_t *log = &c->log;
+#if FL_ENABLE_COLLATION
+  vec_t *full_filenames = &c->loader.font_filenames;
+
+  // Create and init the vec_t for storing filenames
+  vec_t filenames;
+  vec_init(&filenames, sizeof(wchar_t *), c->loader.alloc);
+#endif
 
   str_db_seek(log, 0);
   FL_FontMatch *data = loaded->data;
@@ -50,23 +90,81 @@ static int AppBuildLog(FL_AppCtx *c) {
       tag = L"[ X] ";
     else
       tag = L"[??] ";
+
+#if FL_ENABLE_COLLATION
+    log_push_u16_le(tag, logFile);
+#endif
     if (!str_db_push_u16_le(log, tag, 0) ||
         !str_db_push_u16_le(log, m->face, 0))
-      return 0;
+      goto error;
+#if FL_ENABLE_COLLATION
+    log_push_u16_le(m->face, logFile);
+#endif
     if (m->filename && !(m->flag & FL_LOAD_DUP)) {
       if (!str_db_push_u16_le(log, L" > ", 0) ||
           !str_db_push_u16_le(log, m->filename, 0))
-        return 0;
+        goto error;
+#if FL_ENABLE_COLLATION
+      // --- Add to filenames vec ---
+      log_push_u16_le(L" > ", logFile);
+      log_push_u16_le(m->filename, logFile);
+      add_filename_to_vec(&filenames, m->filename);
+#endif
     }
     if (!str_db_push_u16_le(log, L"\n", 0))
-      return 0;
+      goto error;
+#if FL_ENABLE_COLLATION
+    log_push_u16_le(L"\n", logFile);
+#endif
   }
+
+#if FL_ENABLE_COLLATION
+  // ---- Compare and print unused fonts ----
+  wchar_t **used = (wchar_t **)filenames.data;
+  wchar_t **all = (wchar_t **)full_filenames->data;
+  for (size_t i = 0; i < full_filenames->n; ++i) {
+    int found = 0;
+    for (size_t j = 0; j < filenames.n; ++j) {
+      if (_wcsicmp(all[i], used[j]) == 0) {
+        found = 1;
+        break;
+      }
+    }
+    if (!found) {
+      // Not used in subtitles, mark as unused
+      if (!str_db_push_u16_le(log, L"[--] ", 0) ||
+          !str_db_push_u16_le(log, all[i], 0) ||
+          !str_db_push_u16_le(log, L"\n", 0))
+        goto error;
+      log_push_u16_le(L"[--] ", logFile);
+      log_push_u16_le(all[i], logFile);
+      log_push_u16_le(L"\n", logFile);
+    }
+  }
+#endif
+
   const size_t pos = str_db_tell(log);
   if (!pos)
-    return 0;
+    goto error;
   wchar_t *buf = (wchar_t *)str_db_get(log, 0);
   buf[pos - 1] = 0;
+
+#if FL_ENABLE_COLLATION
+  // Cleanup filenames vec
+  for (size_t i = 0; i < filenames.n; ++i)
+    free(((wchar_t **)filenames.data)[i]);
+  vec_clear(&filenames);
+#endif
   return 1;
+
+error:
+#if FL_ENABLE_COLLATION
+  // Cleanup filenames vec on error
+  for (size_t i = 0; i < filenames.n; ++i)
+    free(((wchar_t **)filenames.data)[i]);
+  vec_clear(&filenames);
+#endif
+  return 0;
 }
 
 static int AppUpdateStatus(FL_AppCtx *c) {
@@ -224,7 +322,9 @@ static HRESULT CALLBACK DlgWorkProc(
           }
           AppUpdateStatus(c);
           c->dlg_done.pszContent = c->status_txt;
+#if !FL_ENABLE_COLLATION
           PostMessage(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
+#endif
           SendMessage(hWnd, TDM_NAVIGATE_PAGE, 0, (LPARAM)&c->dlg_done);
           navigated = 1;
         } else {
@@ -325,7 +425,9 @@ static HRESULT CALLBACK DlgDoneButtonDispatch(
     AppHelpUsage(c, hWnd);
     return S_FALSE;
   }
-  default: { return S_FALSE; }
+  default: {
+    return S_FALSE;
+  }
   }
 }
 
@@ -507,7 +609,9 @@ static int AppRun(FL_AppCtx *c) {
     CloseHandle(c->thread_load);
     c->thread_load = NULL;
   }
+#if !FL_ENABLE_COLLATION
   PostMessage(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
+#endif
   return 0;
 }
 
