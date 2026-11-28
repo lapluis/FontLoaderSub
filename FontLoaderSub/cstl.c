@@ -1,9 +1,11 @@
 #include "cstl.h"
 #include "ass_string.h"
 #include "util.h"
+#if FL_ENABLE_COLLATION
 #include "windows.h"
 #include "wchar.h"
 #include "stdio.h"
+#endif
 
 int vec_init(vec_t *v, size_t size, allocator_t *alloc) {
   *v = (vec_t){.size = size, .alloc = alloc};
@@ -173,6 +175,7 @@ void str_db_loads(str_db_t *s, const wchar_t *str, size_t cch, wchar_t ex_pad) {
   // clang-format on
 }
 
+#if FL_ENABLE_COLLATION
 int log_push_u16_le(const wchar_t *str, const wchar_t *logpath)
 {
     // Open the specified log file for appending (binary mode)
@@ -195,3 +198,4 @@ int log_push_u16_le(const wchar_t *str, const wchar_t *logpath)
     fclose(f);
     return 1;
 }
+#endif

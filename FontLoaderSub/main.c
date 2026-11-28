@@ -7,12 +7,16 @@
 #include "shortcut.h"
 #include "mock_config.h"
 #include "res/resource.h"
+#if FL_ENABLE_COLLATION
 #include "time.h"
 #include "wchar.h"
+#endif
 
 #define kCacheFile L"fc-subs.db"
 #define kBlackFile L"fc-ignore.txt"
+#if FL_ENABLE_COLLATION
 #define logFile L"FontLoaderSub.log"
+#endif
 
 static void *mem_realloc(void *existing, size_t size, void *arg) {
   HANDLE heap = (HANDLE)arg;
@@ -35,6 +39,7 @@ static void AppHelpUsage(FL_AppCtx *c, HWND hWnd) {
   }
 }
 
+#if FL_ENABLE_COLLATION
 // At the top, add a static helper to add to a vec_t of wchar_t* (no duplicates)
 static void add_filename_to_vec(vec_t *vec, const wchar_t *filename) {
   wchar_t **arr = vec->data;
@@ -45,22 +50,27 @@ static void add_filename_to_vec(vec_t *vec, const wchar_t *filename) {
   wchar_t *copy = wcsdup(filename);
   vec_append(vec, &copy, 1);
 }
+#endif
 
 static int AppBuildLog(FL_AppCtx *c) {
+#if FL_ENABLE_COLLATION
   wchar_t dtstr[64];
   time_t now = time(NULL);
   struct tm t;
   localtime_s(&t, &now);
   wcsftime(dtstr, sizeof(dtstr) / sizeof(dtstr[0]), L"%Y-%m-%d %H:%M:%S\n", &t);
   log_push_u16_le(dtstr, logFile);  // Write datetime at the head of fls.log
+#endif
 
   vec_t *loaded = &c->loader.loaded_font;
   str_db_t *log = &c->log;
+#if FL_ENABLE_COLLATION
   vec_t *full_filenames = &c->loader.font_filenames;
 
   // Create and init the vec_t for storing filenames
   vec_t filenames;
   vec_init(&filenames, sizeof(wchar_t *), c->loader.alloc);
+#endif
 
   str_db_seek(log, 0);
   FL_FontMatch *data = loaded->data;
@@ -77,25 +87,34 @@ static int AppBuildLog(FL_AppCtx *c) {
     else if (1 || m->flag & (FL_LOAD_MISS))
       tag = L"[??] ";
 
+#if FL_ENABLE_COLLATION
     log_push_u16_le(tag, logFile);
+#endif
     if (!str_db_push_u16_le(log, tag, 0) ||
         !str_db_push_u16_le(log, m->face, 0))
       goto error;
+#if FL_ENABLE_COLLATION
     log_push_u16_le(m->face, logFile);
+#endif
     if (m->filename && !(m->flag & FL_LOAD_DUP)) {
       if (!str_db_push_u16_le(log, L" > ", 0) ||
           !str_db_push_u16_le(log, m->filename, 0))
         goto error;
+#if FL_ENABLE_COLLATION
       // --- Add to filenames vec ---
       log_push_u16_le(L" > ", logFile);
       log_push_u16_le(m->filename, logFile);
       add_filename_to_vec(&filenames, m->filename);
+#endif
     }
     if (!str_db_push_u16_le(log, L"\n", 0))
       goto error;
+#if FL_ENABLE_COLLATION
     log_push_u16_le(L"\n", logFile);
+#endif
   }
 
+#if FL_ENABLE_COLLATION
   // ---- Compare and print unused fonts ----
   wchar_t **used = (wchar_t **)filenames.data;
   wchar_t **all = (wchar_t **)full_filenames->data;
@@ -118,6 +137,7 @@ static int AppBuildLog(FL_AppCtx *c) {
       log_push_u16_le(L"\n", logFile);
     }
   }
+#endif
 
   const size_t pos = str_db_tell(log);
   if (!pos)
@@ -125,17 +145,21 @@ static int AppBuildLog(FL_AppCtx *c) {
   wchar_t *buf = (wchar_t *)str_db_get(log, 0);
   buf[pos - 1] = 0;
 
+#if FL_ENABLE_COLLATION
   // Cleanup filenames vec
   for (size_t i = 0; i < filenames.n; ++i)
     free(((wchar_t **)filenames.data)[i]);
   vec_clear(&filenames);
+#endif
   return 1;
 
 error:
+#if FL_ENABLE_COLLATION
   // Cleanup filenames vec on error
   for (size_t i = 0; i < filenames.n; ++i)
     free(((wchar_t **)filenames.data)[i]);
   vec_clear(&filenames);
+#endif
   return 0;
 }
 

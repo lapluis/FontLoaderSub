@@ -55,4 +55,6 @@ const wchar_t *str_db_str(str_db_t *s, size_t pos, const wchar_t *str);
 
 void str_db_loads(str_db_t *s, const wchar_t *str, size_t cch, wchar_t ex_pad);
 
+#if FL_ENABLE_COLLATION
 int log_push_u16_le(const wchar_t *str, const wchar_t *logpath);
+#endif

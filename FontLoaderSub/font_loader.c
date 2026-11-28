@@ -22,7 +22,9 @@ int fl_init(FL_LoaderCtx *c, allocator_t *alloc) {
     str_db_init(&c->font_path, alloc, 0, 0);
     str_db_init(&c->walk_path, alloc, 0, 0);
 
+#if FL_ENABLE_COLLATION
     vec_init(&c->font_filenames, sizeof(wchar_t *), alloc);
+#endif
 
     c->event_cancel = CreateEvent(NULL, TRUE, FALSE, NULL);
     if (!c->event_cancel) {
@@ -51,10 +53,12 @@ int fl_free(FL_LoaderCtx *c) {
   str_db_free(&c->walk_path);
   fs_free(c->font_set);
 
+#if FL_ENABLE_COLLATION
   wchar_t **fnames = c->font_filenames.data;
   for (size_t i = 0; i < c->font_filenames.n; ++i)
       free(fnames[i]);
   vec_clear(&c->font_filenames);
+#endif
 
   return FL_OK;
 }
@@ -160,6 +164,7 @@ int fl_add_subs(FL_LoaderCtx *c, const wchar_t *path) {
   return r;
 }
 
+#if FL_ENABLE_COLLATION
 static void add_font_filename(vec_t *font_filenames, const wchar_t *filename) {
     // Check for duplicates (case-insensitive)
     wchar_t **fnames = font_filenames->data;
@@ -170,6 +175,7 @@ static void add_font_filename(vec_t *font_filenames, const wchar_t *filename) {
     wchar_t *copy = wcsdup(filename);
     vec_append(font_filenames, &copy, 1);
 }
+#endif
 
 static int
 fl_walk_font_callback(const wchar_t *path, WIN32_FIND_DATA *data, void *arg) {
@@ -189,11 +195,13 @@ fl_walk_font_callback(const wchar_t *path, WIN32_FIND_DATA *data, void *arg) {
   if (!(match_attr && match_ext))
     return FL_OK;
   
+#if FL_ENABLE_COLLATION
   const wchar_t *filename = path;
   const wchar_t *last_slash = wcsrchr(path, L'\\');
   if (last_slash)
       filename = last_slash + 1;
   add_font_filename(&c->font_filenames, filename);
+#endif
 
   // try load the file
   memmap_t map;
@@ -325,7 +333,22 @@ int fl_scan_fonts(
 }
 
 int fl_save_cache(FL_LoaderCtx *c, const wchar_t *cache) {
+#if FL_ENABLE_COLLATION
   return FL_OK;
+#else
+  int r = FL_OK;
+  str_db_seek(&c->walk_path, 0);
+  if (!str_db_push_u16_le(&c->walk_path, str_db_get(&c->font_path, 0), 0) ||
+      !str_db_push_u16_le(&c->walk_path, L"\\", 1) ||
+      !str_db_push_u16_le(&c->walk_path, cache, 0)) {
+    r = FL_OUT_OF_MEMORY;
+  }
+
+  if (r == FL_OK) {
+    r = fs_cache_dump(c->font_set, str_db_get(&c->walk_path, 0));
+  }
+  return r;
+#endif
 }
 
 static int CALLBACK enum_fonts(
@@ -337,6 +360,18 @@ static int CALLBACK enum_fonts(
   *r = 1;
   return 1;  // continue
 }
+
+#if !FL_ENABLE_COLLATION
+static int IsFontInstalled(const wchar_t *face) {
+  if (MOCK_NO_SYS)
+    return 0;
+  int found = 0;
+  HDC dc = GetDC(0);
+  EnumFontFamilies(dc, face, enum_fonts, (LPARAM)&found);
+  ReleaseDC(0, dc);
+  return found;
+}
+#endif
 
 static int fl_face_loaded(FL_LoaderCtx *c, const wchar_t *face) {
   const size_t pos = str_db_tell(&c->walk_path);
@@ -538,10 +573,32 @@ int fl_load_fonts(FL_LoaderCtx *c) {
   int r = FL_OK;
   c->num_font_failed = c->num_font_loaded = c->num_font_unmatched = 0;
 
-  // pass 2: load the missing font
-  const size_t sys_fonts = c->loaded_font.n;
   size_t pos_it = 0;
   const wchar_t *face;
+#if !FL_ENABLE_COLLATION
+  // pass 1: scan for existing fonts
+  while (r == FL_OK && (face = str_db_next(&c->sub_font, &pos_it)) != NULL) {
+    if ((r = fl_check_cancel(c)) != FL_OK)
+      return r;
+
+    if (IsFontInstalled(face)) {
+      if (vec_prealloc(&c->loaded_font, 1) == 0)
+        r = FL_OUT_OF_MEMORY;
+      if (r == FL_OK) {
+        // FL_FontMatch m = {.flag = FL_OS_LOADED, .face = face};
+        FL_FontMatch m;
+        m.flag = FL_OS_LOADED;
+        m.face = face;
+        m.filename = NULL;
+        vec_append(&c->loaded_font, &m, 1);
+      }
+    }
+  }
+#endif
+
+  // pass 2: load the missing font
+  const size_t sys_fonts = c->loaded_font.n;
+  pos_it = 0;
   while (r != FL_OUT_OF_MEMORY &&
          (face = str_db_next(&c->sub_font, &pos_it)) != NULL) {
     if (fl_face_loaded(c, face))

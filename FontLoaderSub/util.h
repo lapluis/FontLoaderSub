@@ -3,6 +3,10 @@
 #include <Windows.h>
 #include <stdint.h>
 
+#ifndef FL_ENABLE_COLLATION
+#define FL_ENABLE_COLLATION 0
+#endif
+
 enum FL_STATUS {
   FL_OK = 0,
   FL_OS_ERROR = 1,
