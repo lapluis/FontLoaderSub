@@ -320,7 +320,9 @@ static HRESULT CALLBACK DlgWorkProc(
           }
           AppUpdateStatus(c);
           c->dlg_done.pszContent = c->status_txt;
+#if !FL_ENABLE_COLLATION
           PostMessage(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
+#endif
           SendMessage(hWnd, TDM_NAVIGATE_PAGE, 0, (LPARAM)&c->dlg_done);
           navigated = 1;
         } else {
@@ -604,7 +606,9 @@ static int AppRun(FL_AppCtx *c) {
     TerminateThread(c->thread_load, 1);
     fl_unload_fonts(&c->loader);
   }
+#if !FL_ENABLE_COLLATION
   PostMessage(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
+#endif
   return 0;
 }
 

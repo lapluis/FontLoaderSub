@@ -505,6 +505,7 @@ static int fl_load_file(
       break;
     }
 
+#if !FL_ENABLE_COLLATION
     if (MOCK_FAKE_LOAD) {
       if (MOCK_DELAY_FONT) {
         Sleep(MOCK_DELAY_FONT);
@@ -513,6 +514,7 @@ static int fl_load_file(
       r = FL_OS_ERROR;
       break;
     }
+#endif
   } while (0);
 
   FlMemUnmap(&map);
@@ -688,7 +690,9 @@ fl_unload_cb(FL_LoaderCtx *c, size_t i, const wchar_t *path, void *param) {
     if (m->flag & FL_LOAD_OK) {
       c->num_font_loaded--;
     }
+#if !FL_ENABLE_COLLATION
     RemoveFontResource(path);
+#endif
     if (MOCK_DELAY_FONT) {
       Sleep(MOCK_DELAY_FONT);
     }
