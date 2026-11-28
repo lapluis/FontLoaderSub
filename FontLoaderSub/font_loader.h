@@ -37,7 +37,7 @@ typedef struct {
   void *hash_alg;
   vec_t loaded_font;
 #if FL_ENABLE_COLLATION
-  vec_t font_filenames;
+  str_db_t font_filenames;
 #endif
 } FL_LoaderCtx;
 

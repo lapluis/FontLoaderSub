@@ -1,13 +1,5 @@
 #include "font_loader.h"
 
-#if FL_ENABLE_COLLATION
-#ifndef _CRT_NONSTDC_NO_DEPRECATE
-#define _CRT_NONSTDC_NO_DEPRECATE
-#endif
-#include <stdlib.h>
-#include <wchar.h>
-#endif
-
 #include <Windows.h>
 #include <bcrypt.h>
 #include "ass_string.h"
@@ -31,7 +23,7 @@ int fl_init(FL_LoaderCtx *c, allocator_t *alloc) {
     str_db_init(&c->walk_path, alloc, 0, 0);
 
 #if FL_ENABLE_COLLATION
-    vec_init(&c->font_filenames, sizeof(wchar_t *), alloc);
+    str_db_init(&c->font_filenames, alloc, 0, 1);
 #endif
 
     c->event_cancel = CreateEvent(NULL, TRUE, FALSE, NULL);
@@ -72,10 +64,7 @@ int fl_free(FL_LoaderCtx *c) {
   fs_free(old_set);
 
 #if FL_ENABLE_COLLATION
-  wchar_t **fnames = c->font_filenames.data;
-  for (size_t i = 0; i < c->font_filenames.n; ++i)
-      free(fnames[i]);
-  vec_clear(&c->font_filenames);
+  str_db_free(&c->font_filenames);
 #endif
 
   return FL_OK;
@@ -192,15 +181,15 @@ int fl_add_subs(FL_LoaderCtx *c, const wchar_t *path) {
 }
 
 #if FL_ENABLE_COLLATION
-static void add_font_filename(vec_t *font_filenames, const wchar_t *filename) {
-    // Check for duplicates (case-insensitive)
-    wchar_t **fnames = font_filenames->data;
-    for (size_t i = 0; i < font_filenames->n; ++i) {
-        if (_wcsicmp(fnames[i], filename) == 0)
-            return;
-    }
-    wchar_t *copy = wcsdup(filename);
-    vec_append(font_filenames, &copy, 1);
+static void add_font_filename(str_db_t *font_filenames, const wchar_t *filename) {
+  // Check for duplicates (case-insensitive)
+  size_t pos = 0;
+  const wchar_t *existing;
+  while ((existing = str_db_next(font_filenames, &pos)) != NULL) {
+    if (FlStrCmpIW(existing, filename) == 0)
+      return;
+  }
+  str_db_push_u16_le(font_filenames, filename, 0);
 }
 #endif
 
@@ -221,21 +210,17 @@ fl_walk_font_callback(const wchar_t *path, WIN32_FIND_DATA *data, void *arg) {
                                       ass_strncasecmp(ext, L".ttf", 4) == 0);
   if (!(match_attr && match_ext))
     return FL_OK;
-  
+
+  // skip the base path + '\'
+  const wchar_t *tag = path + str_db_tell(&c->font_path) + 1;
 #if FL_ENABLE_COLLATION
-  const wchar_t *filename = path;
-  const wchar_t *last_slash = wcsrchr(path, L'\\');
-  if (last_slash)
-      filename = last_slash + 1;
-  add_font_filename(&c->font_filenames, filename);
+  add_font_filename(&c->font_filenames, tag);
 #endif
 
   // try load the file
   memmap_t map;
   FlMemMap(path, &map);
   if (map.data) {
-    // skip the base path + '\'
-    const wchar_t *tag = path + str_db_tell(&c->font_path) + 1;
     fs_add_font(c->font_set, tag, map.data, map.size);
     FlMemUnmap(&map);
   }
@@ -302,6 +287,9 @@ int fl_scan_fonts(
   c->font_set = NULL;
   ReleaseSRWLockExclusive(&c->font_set_lock);
   fs_free(old_set);
+#if FL_ENABLE_COLLATION
+  str_db_seek(&c->font_filenames, 0);
+#endif
 
   int r = FlResolvePath(path, &c->font_path);
   // if path points to a file, find its parent directory

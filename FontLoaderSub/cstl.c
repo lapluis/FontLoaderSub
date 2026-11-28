@@ -1,14 +1,6 @@
 #include "cstl.h"
 #include "ass_string.h"
 #include "util.h"
-#if FL_ENABLE_COLLATION
-#ifndef _CRT_SECURE_NO_WARNINGS
-#define _CRT_SECURE_NO_WARNINGS
-#endif
-#include "windows.h"
-#include "wchar.h"
-#include "stdio.h"
-#endif
 
 int vec_init(vec_t *v, size_t size, allocator_t *alloc) {
   *v = (vec_t){.size = size, .alloc = alloc};
@@ -179,26 +171,27 @@ void str_db_loads(str_db_t *s, const wchar_t *str, size_t cch, wchar_t ex_pad) {
 }
 
 #if FL_ENABLE_COLLATION
-int log_push_u16_le(const wchar_t *str, const wchar_t *logpath)
-{
-    // Open the specified log file for appending (binary mode)
-    FILE *f = _wfopen(logpath, L"ab");
-    if (!f)
-        return 0;
+int log_push_u16_le(const wchar_t *str, const wchar_t *logpath) {
+  HANDLE h = CreateFileW(
+      logpath, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS,
+      FILE_ATTRIBUTE_NORMAL, NULL);
+  if (h == INVALID_HANDLE_VALUE)
+    return 0;
 
-    // Write BOM if file is empty
-    fseek(f, 0, SEEK_END);
-    long pos = ftell(f);
-    if (pos == 0) {
-        unsigned char bom[2] = { 0xFF, 0xFE };
-        fwrite(bom, 1, 2, f);
-    }
+  LARGE_INTEGER file_size;
+  DWORD written = 0;
+  if (GetFileSizeEx(h, &file_size) && file_size.QuadPart == 0) {
+    const uint8_t bom[2] = {0xFF, 0xFE};
+    WriteFile(h, bom, sizeof bom, &written, NULL);
+  }
 
-    // Write the string (without terminating zero)
-    size_t len = wcslen(str);
-    fwrite(str, sizeof(wchar_t), len, f);
+  const size_t len = ass_strlen(str);
+  int ok = 1;
+  if (len > 0) {
+    ok = WriteFile(h, str, (DWORD)(len * sizeof(wchar_t)), &written, NULL) != 0;
+  }
 
-    fclose(f);
-    return 1;
+  CloseHandle(h);
+  return ok;
 }
 #endif
